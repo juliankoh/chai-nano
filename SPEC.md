@@ -1,152 +1,113 @@
-# Project Specification: Chai-1 Nano
+# Project Spec: NanoFold
 
-A detailed engineering specification for building **"Chai-1 Nano"**, a distilled, single-sequence protein structure model.
+## 1. High-Level Objective
 
-This spec assumes you are an independent lab or engineer with a budget of roughly **$5k–$15k** for compute.
+Build a web application that takes an amino acid sequence and generates a 3D protein structure entirely in the browser (Client-Side).
 
----
+- **Constraint:** No backend inference servers.
+- **Constraint:** Total download size < 50MB.
+- **Goal:** Learn Rust, Systems Engineering, and modern ML deployment (WASM/WebGPU).
 
-## 1. Executive Summary
+## 2. The Machine Learning Architecture
 
-* **Objective:** Create a lightweight, single-sequence protein structure model by distilling Chai-1.
-* **Key Constraint:** Must run on consumer hardware (e.g., MacBook Pro / NVIDIA 4090) with <500ms latency.
-* **Core Strategy:** Replace the heavy MSA processing and iterative diffusion sampling of Chai-1 with a **fixed pLM embedding** and a **one-step Consistency Model**.
+To satisfy the size constraint, we use a **Backbone + Head** architecture with quantization.
 
----
+### The Backbone (Feature Extractor)
 
-## 2. Architecture Design
+- **Model:** `facebook/esm2_t6_8M_UR50D` (8M params) or `esm2_t12_35M_UR50D` (35M params).
+- **Role:** Converts amino acid sequences into rich embedding vectors.
+- **Optimization:** Quantized to **Int8** or **Q4_0** (4-bit) to reduce size by 4x-8x.
 
-The student model will be radically simplified compared to the teacher.
+### The Head (Structure Generator)
 
-### A. The Teacher (Chai-1)
+- **Model:** A lightweight **EGNN (Equivariant Graph Neural Network)** Diffusion Decoder.
+- **Role:** Takes embeddings + random noise → iteratively denoises to 3D coordinates.
+- **Constraint:** Trained strictly on short sequences (< 128 residues) to maximize accuracy-per-parameter.
 
-* **Inputs:** MSA + Templates + pLM embeddings.
-* **Trunk:** Deep Paired-Attention Transformer.
-* **Head:** Iterative Diffusion Module (50–200 steps).
+## 3. Tech Stack
 
-### B. The Student (Chai-1 Nano)
+| Component | Technology | Role |
+| --- | --- | --- |
+| **Training (Offline)** | **Python, PyTorch** | Training the EGNN head, exporting weights to SafeTensors. |
+| **Inference Engine** | **Rust, Candle** | Loading models, running forward passes. |
+| **Compute Backend** | **WASM + WebGPU** | Executing Rust code in browser, accessing GPU for speed. |
+| **Frontend UI** | **React / TS** | Input handling, UI state (or Rust frameworks like Yew/Dioxus). |
+| **Visualization** | **Mol* / wgpu** | Rendering the final PDB file or the diffusion trajectory. |
 
-* **Inputs:** Single Sequence only.
-* **Embedding Layer:** Frozen **ESM-2 (650M or 3B)**. We do not fine-tune this; we treat it as a static feature extractor to save VRAM.
-* **Trunk (The "Mixer"):**
-  * **Option A (Conservative):** 12-layer Transformer (PyTorch native `TransformerEncoder`).
-  * **Option B (Aggressive/Fast):** A Hyena or Mamba-based mixer (linear attention) for O(L) inference on long proteins.
-* **Head (The "Shot"):** A **Consistency Head** that maps the trunk features directly to XYZ coordinates in 1 step, bypassing the ODE solver.
+## 4. Component Implementation Details
 
----
+### Phase A: The Offline Trainer (Python)
 
-## 3. Phase I: Data Factory (The "Synthetic PDB")
+- **Data Source:** PDB, filtered for single chains, length 40-128 amino acids.
+- **Pipeline:**
+  1. Pass sequence through frozen ESM-2 → Get Embeddings.
+  2. Add noise to ground-truth coordinates (forward diffusion).
+  3. Train custom EGNN to predict noise (reverse diffusion) conditioned on Embeddings.
 
-You cannot train on the PDB alone (~200k structures is too small). You need 1M+ diverse structures. You will generate these using the Teacher.
+- **Deliverable:** `diffusion_head.safetensors` (trained weights).
 
-### Source Data
+### Phase B: The Rust Inference Engine (`crate: nanofold_core`)
 
-**UniRef50** (Cluster representatives). Filter for:
-* Length: 50 – 512 residues (keep it short for faster training/inference initially).
-* pLDDT (if available): > 70.
+This is the core library compiled to WASM.
 
-### Pipeline
+- **Dependencies:** `candle-core`, `candle-nn`, `wasm-bindgen`.
+- **Key Structs:**
+  - `EsmBackbone`: Loads quantized ESM weights, runs embedding pass.
+  - `DiffusionHead`: Implements the EGNN math in pure Rust/Candle.
+  - `Scheduler`: Manages the noise schedule (e.g., DDPM or cosine schedule).
 
-1. **Input:** 1M sequences from UniRef50.
-2. **Process:** Run Chai-1 (Teacher) in **Single Sequence Mode**.
-   * *Why?* We want the Student to learn Chai-1's "pLM-only" folding capability. If we give the Teacher MSAs, the Student (who won't have MSAs) will never converge because it lacks the inputs to explain the Teacher's outputs.
-3. **Output Storage:** Save `(Sequence, XYZ Coordinates, pLDDT, PAE)`.
-   * Format: Compressed NumPy (`.npz`) or Safetensors. Do not use PDB text files (too slow to parse).
+- **Public API:**
+  ```rust
+  fn load_models(backbone_bytes: &[u8], head_bytes: &[u8]) -> Result<Runner>;
+  fn fold(sequence: String, steps: usize) -> Result<Vec<AtomCoords>>;
+  ```
 
----
+### Phase C: The Web Client
 
-## 4. Phase II: The Distillation Protocol
+- **Assets:**
+  - `esm2_quantized.safetensors` (~10-20MB).
+  - `diffusion_head.safetensors` (~2-5MB).
 
-We will use a composite loss function combining **Feature Matching** and **Consistency Loss**.
+- **Workflow:**
+  1. User visits site → JS fetches `.safetensors` files (cached after first visit).
+  2. JS passes buffers to WASM.
+  3. User types "MKTAY..." and hits "Fold".
+  4. WASM runs loop (approx 2-5 seconds on WebGPU).
+  5. WASM returns PDB string.
+  6. Frontend renders structure.
 
-### Step 1: Trunk Distillation (Feature Matching)
+## 5. Roadmap
 
-Before training the structure head, force the Student's trunk to understand protein geometry.
+### Milestone 1: The "Hello World" (Feasibility)
 
-* **Method:** Pass sequence S through both Teacher and Student.
-* **Loss:** Minimize distance between Student's final layer and Teacher's trunk output.
+- Set up a Rust WASM project with `candle`.
+- Load the standard quantized ESM-2 model in the browser.
+- Input text → Output embedding vector to console.
+- *Success Criteria:* It runs without crashing and uses WebGPU.
 
-```
-L_feature = MSE(Proj(Student_trunk(S)), Teacher_trunk(S))
-```
+### Milestone 2: The Training (ML)
 
-*(Note: You need a linear projection layer `Proj` because Student/Teacher dimensions will differ.)*
+- Write the PyTorch training script.
+- Train the EGNN head on a small dataset (e.g., 5000 small proteins).
+- Verify it can overfit/memorize a single protein structure.
 
-### Step 2: Head Distillation (Consistency Training)
+### Milestone 3: The "Port" (Systems)
 
-This is the critical step to remove the diffusion loop.
+- Translate the EGNN PyTorch code layer-by-layer into Rust using `candle`.
+- Verify that Rust output matches PyTorch output exactly (within float error).
 
-* **Concept:** Instead of predicting noise ε, we predict the final structure X₀ directly from any noisy state Xₜ.
-* **Technique:** **Consistency Distillation (CD)**.
+### Milestone 4: The Product
 
-1. Sample a time step t and add noise to the Teacher's predicted structure: Xₜ = X₀ + σₜ * ε.
-2. Feed Xₜ (noisy structure) + Student Embeddings into the Student Head.
-3. Student predicts X̂₀.
-4. **Loss:** Distance between X̂₀ and X₀.
+- Connect the UI.
+- Add a visualization canvas.
 
-```
-L_consistency = FAPE(X̂₀, X₀) + λ * MSE(X̂₀, X₀)
-```
+## 6. Risk Management
 
-*(We add FAPE—Frame Aligned Point Error—to ensure physical plausibility, similar to AlphaFold.)*
+- **Risk:** `candle` doesn't support a specific PyTorch operation in WASM yet.
+  - *Mitigation:* Stick to standard ops (MatMul, ReLU, LayerNorm, Softmax). Avoid complex custom kernels.
 
----
+- **Risk:** Browser runs out of memory.
+  - *Mitigation:* Use the 8M parameter ESM-2 model instead of 35M if needed.
 
-## 5. Cost Breakdown & Logistics
-
-Assumes renting GPUs from a provider like Lambda Labs or RunPod (cheaper than AWS).
-
-### A. Compute Costs
-
-#### 1. Data Generation (The biggest cost)
-
-* Target: 1,000,000 sequences.
-* Speed: Chai-1 on A100 takes ~5s per sequence (avg length 300).
-* Total Seconds: 5M s ≈ 1,400 GPU-hours.
-* Rate: ~$1.20/hr (A100 spot instance).
-* **Cost:** **~$1,700**.
-
-#### 2. Training (The Student)
-
-* Hardware: 8x H100 (for fast iteration).
-* Duration: ~4 days (100 hours).
-* Rate: ~$24/hr (cluster cost).
-* **Cost:** **~$2,400**.
-
-#### 3. Validation/Burn
-
-Extra budget for failed runs, hyperparameter tuning.
-* **Budget:** **$1,500**.
-
-**Total Estimated Compute Bill: ~$5,600.**
-
-### B. Timeline (4 Weeks)
-
-* **Week 1: Setup & Pipeline.** Set up Chai-1 inference. Build the "Data Factory" script. Start generating data 24/7.
-* **Week 2: Student Architecture.** Code the Student model in PyTorch/Lightning. Debug shapes. Run "overfitting" tests on 100 proteins to ensure code works.
-* **Week 3: Trunk Training.** Train the Student trunk on the first 50% of generated data. Monitor Feature Matching loss.
-* **Week 4: Consistency Fine-tuning.** Freeze trunk, train the Head. Final evaluation on CASP14/15 targets (excluding training data).
-
----
-
-## 6. Potential Pitfalls
-
-### The "Grey Goo" Problem
-
-Consistency models sometimes collapse into predicting the "average" protein (a globule) rather than distinct folds.
-
-* *Fix:* Keep the λ structural loss weight high.
-
-### VRAM Spikes
-
-Storing 1M structures + embeddings can explode RAM.
-
-* *Fix:* Don't pre-compute embeddings to disk (too large, ~3TB). Compute ESM embeddings *on-the-fly* during training (freeze ESM weights), or quantize them to FP8.
-
----
-
-## 7. Immediate "Day 1" Tasks
-
-1. **Rent a single A100** instance.
-2. **Clone Chai-1** and verify you can run it in "Single Sequence Mode" (disable MSA search).
-3. **Benchmark:** Measure exactly how many seconds it takes to fold a length-300 protein. This number decides your entire budget.
+- **Risk:** Inference is too slow.
+  - *Mitigation:* Reduce diffusion steps (e.g., use DDIM to cut steps from 1000 to 50).

@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NanoFold - Browser Protein Folding</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0a0a0a;
+            color: #e0e0e0;
+            min-height: 100vh;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .subtitle {
+            color: #888;
+            margin-bottom: 2rem;
+        }
+        .card {
+            background: #1a1a1a;
+            border-radius: 12px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+            border: 1px solid #333;
+        }
+        .card h2 {
+            font-size: 1.2rem;
+            margin-bottom: 1rem;
+            color: #fff;
+        }
+        label {
+            display: block;
+            margin-bottom: 0.5rem;
+            color: #aaa;
+            font-size: 0.9rem;
+        }
+        textarea {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid #333;
+            border-radius: 8px;
+            background: #0a0a0a;
+            color: #fff;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 1rem;
+            resize: vertical;
+            min-height: 100px;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            margin-top: 1rem;
+            transition: opacity 0.2s;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #666;
+        }
+        .status-dot.loading {
+            background: #f0ad4e;
+            animation: pulse 1s infinite;
+        }
+        .status-dot.ready {
+            background: #5cb85c;
+        }
+        .status-dot.error {
+            background: #d9534f;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .output {
+            background: #0a0a0a;
+            border-radius: 8px;
+            padding: 1rem;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 0.85rem;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+        .stat {
+            text-align: center;
+            padding: 1rem;
+            background: #0a0a0a;
+            border-radius: 8px;
+        }
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #667eea;
+        }
+        .stat-label {
+            font-size: 0.8rem;
+            color: #888;
+            margin-top: 0.25rem;
+        }
+        .info {
+            font-size: 0.85rem;
+            color: #888;
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>NanoFold</h1>
+        <p class="subtitle">Client-side protein structure prediction powered by WebAssembly</p>
+
+        <div class="card">
+            <h2>Model Status</h2>
+            <div class="status">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Initializing...</span>
+            </div>
+            <div class="stats" id="modelStats" style="display: none;">
+                <div class="stat">
+                    <div class="stat-value" id="vocabSize">-</div>
+                    <div class="stat-label">Vocab Size</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-value" id="embeddingDim">-</div>
+                    <div class="stat-label">Embedding Dim</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-value" id="modelSize">-</div>
+                    <div class="stat-label">Model Size</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Input Sequence</h2>
+            <label for="sequence">Amino Acid Sequence (single letter codes)</label>
+            <textarea id="sequence" placeholder="MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQQIAAALEHHHHHH">MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQQIAAALEHHHHHH</textarea>
+            <p class="info">Enter a protein sequence (max 128 residues recommended). Example: Villin headpiece subdomain.</p>
+            <button id="embedBtn" disabled>Generate Embeddings</button>
+        </div>
+
+        <div class="card">
+            <h2>Output</h2>
+            <div id="outputStats" style="display: none;">
+                <div class="stats">
+                    <div class="stat">
+                        <div class="stat-value" id="seqLen">-</div>
+                        <div class="stat-label">Sequence Length</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="embedTime">-</div>
+                        <div class="stat-label">Time (ms)</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="embedCount">-</div>
+                        <div class="stat-label">Embedding Values</div>
+                    </div>
+                </div>
+            </div>
+            <h3 style="margin: 1rem 0 0.5rem; font-size: 0.9rem; color: #aaa;">Token IDs</h3>
+            <div class="output" id="tokenOutput">Waiting for input...</div>
+            <h3 style="margin: 1rem 0 0.5rem; font-size: 0.9rem; color: #aaa;">Embeddings (first 50 values)</h3>
+            <div class="output" id="embedOutput">Waiting for model...</div>
+        </div>
+    </div>
+
+    <script type="module">
+        import init, { NanoFold } from './pkg/nanofold_web.js';
+
+        let nanofold = null;
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const embedBtn = document.getElementById('embedBtn');
+        const sequenceInput = document.getElementById('sequence');
+        const tokenOutput = document.getElementById('tokenOutput');
+        const embedOutput = document.getElementById('embedOutput');
+        const modelStats = document.getElementById('modelStats');
+        const outputStats = document.getElementById('outputStats');
+
+        function setStatus(status, text) {
+            statusDot.className = 'status-dot ' + status;
+            statusText.textContent = text;
+        }
+
+        async function loadModel() {
+            setStatus('loading', 'Loading WASM module...');
+
+            try {
+                await init();
+                nanofold = new NanoFold();
+
+                document.getElementById('vocabSize').textContent = nanofold.vocab_size();
+
+                setStatus('loading', 'Fetching ESM-2 model weights...');
+
+                // Try to load the model file
+                try {
+                    const response = await fetch('./models/esm2_t6_8M_UR50D.safetensors');
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+
+                    const modelBytes = await response.arrayBuffer();
+                    const modelSize = (modelBytes.byteLength / 1024 / 1024).toFixed(1);
+                    document.getElementById('modelSize').textContent = modelSize + ' MB';
+
+                    setStatus('loading', 'Loading model into WASM...');
+                    nanofold.load_model(new Uint8Array(modelBytes));
+
+                    document.getElementById('embeddingDim').textContent = nanofold.embedding_dim();
+                    modelStats.style.display = 'grid';
+
+                    setStatus('ready', 'Model loaded and ready!');
+                    embedBtn.disabled = false;
+                } catch (fetchError) {
+                    setStatus('error', 'Model file not found. Place esm2_t6_8M_UR50D.safetensors in web/models/');
+                    console.error('Model load error:', fetchError);
+
+                    // Still enable tokenization
+                    modelStats.style.display = 'grid';
+                    document.getElementById('modelSize').textContent = 'N/A';
+                    document.getElementById('embeddingDim').textContent = 'N/A';
+                }
+            } catch (error) {
+                setStatus('error', 'Failed to initialize: ' + error.message);
+                console.error('Init error:', error);
+            }
+        }
+
+        function tokenize() {
+            if (!nanofold) return;
+
+            const sequence = sequenceInput.value.trim();
+            if (!sequence) {
+                tokenOutput.textContent = 'Enter a sequence...';
+                return;
+            }
+
+            try {
+                const tokens = nanofold.tokenize(sequence);
+                tokenOutput.textContent = `[${Array.from(tokens).join(', ')}]`;
+            } catch (error) {
+                tokenOutput.textContent = 'Error: ' + error;
+            }
+        }
+
+        async function embed() {
+            if (!nanofold) return;
+
+            const sequence = sequenceInput.value.trim();
+            if (!sequence) {
+                embedOutput.textContent = 'Enter a sequence...';
+                return;
+            }
+
+            embedBtn.disabled = true;
+            embedBtn.textContent = 'Processing...';
+
+            try {
+                const startTime = performance.now();
+                const embeddings = nanofold.embed(sequence);
+                const endTime = performance.now();
+
+                const embeddingArray = Array.from(embeddings);
+                const preview = embeddingArray.slice(0, 50).map(v => v.toFixed(4));
+
+                embedOutput.textContent = `[${preview.join(', ')}${embeddingArray.length > 50 ? ', ...' : ''}]`;
+
+                document.getElementById('seqLen').textContent = sequence.length;
+                document.getElementById('embedTime').textContent = (endTime - startTime).toFixed(1);
+                document.getElementById('embedCount').textContent = embeddingArray.length.toLocaleString();
+                outputStats.style.display = 'block';
+            } catch (error) {
+                embedOutput.textContent = 'Error: ' + error;
+            } finally {
+                embedBtn.disabled = false;
+                embedBtn.textContent = 'Generate Embeddings';
+            }
+        }
+
+        // Event listeners
+        sequenceInput.addEventListener('input', tokenize);
+        embedBtn.addEventListener('click', embed);
+
+        // Initialize
+        loadModel();
+    </script>
+</body>
+</html>

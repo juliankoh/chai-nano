@@ -1,0 +1,24 @@
+[package]
+name = "nanofold_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core inference engine for NanoFold protein structure prediction"
+
+[dependencies]
+candle-core.workspace = true
+candle-nn.workspace = true
+candle-transformers.workspace = true
+safetensors.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+bytemuck = "1.14"
+
+[features]
+default = []
+cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
+metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]

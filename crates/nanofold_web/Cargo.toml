@@ -1,0 +1,32 @@
+[package]
+name = "nanofold_web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WebAssembly bindings for NanoFold"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nanofold_core = { path = "../nanofold_core" }
+candle-core.workspace = true
+candle-nn.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-wasm-bindgen = "0.6"
+anyhow.workspace = true
+getrandom.workspace = true
+console_error_panic_hook.workspace = true
+
+[dependencies.web-sys]
+workspace = true
+features = [
+    "console",
+    "Window",
+    "Navigator",
+    "Gpu",
+]

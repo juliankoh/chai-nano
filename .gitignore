@@ -1,0 +1,28 @@
+# Rust
+/target/
+Cargo.lock
+
+# WASM build output
+/web/pkg/
+
+# Model weights (large files)
+/web/models/*.safetensors
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.uv/
+
+# Test fixtures (generated)
+/tests/fixtures/*.npy
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Logs
+*.log
