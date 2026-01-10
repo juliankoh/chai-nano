@@ -83,9 +83,9 @@ def train_epoch(
         # We need to handle the mask properly for Kabsch alignment
         loss = compute_masked_loss(x_pred, coords, mask)
 
-        # Skip if loss is invalid
-        if not torch.isfinite(loss):
-            print(f"Warning: NaN/inf loss, skipping batch")
+        # Skip if loss is invalid or extremely large
+        if not torch.isfinite(loss) or loss.item() > 100.0:
+            print(f"Warning: Invalid loss ({loss.item():.2e}), skipping batch")
             continue
 
         loss.backward()
@@ -117,8 +117,8 @@ def compute_masked_loss(x_pred: torch.Tensor, x_true: torch.Tensor, mask: torch.
         # Add batch dim for invariant_loss
         loss_i = invariant_loss(pred_i.unsqueeze(0), true_i.unsqueeze(0))
 
-        # Skip NaN/inf losses
-        if torch.isfinite(loss_i):
+        # Skip invalid or extremely large losses
+        if torch.isfinite(loss_i) and loss_i.item() < 100.0:
             losses.append(loss_i)
 
     if len(losses) == 0:
