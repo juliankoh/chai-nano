@@ -30,3 +30,4 @@ __pycache__/
 
 # Logs
 *.log
+web/public/models/esm2_t12_35M_UR50D.safetensors
