@@ -15,11 +15,13 @@ Run Facebook's ESM-2 model entirely client-side. No backend servers, no API call
 # Build WASM
 wasm-pack build crates/esm_wasm --target web --out-dir ../../web/pkg
 
-# Start server
-bunx serve web -p 8080
+# Start dev server
+cd web && bun dev
 
-# Open http://localhost:8080
+# Open http://localhost:5173
 ```
+
+Model weights are fetched live from HuggingFace.
 
 ## Project Structure
 
@@ -32,12 +34,9 @@ esm.wasm/
 │   │   └── error.rs           # Error types
 │   └── esm_wasm/src/          # WASM bindings
 ├── scripts/
-│   ├── build-wasm.sh          # Build script
-│   ├── download_model.py      # Download ESM-2 weights
-│   └── test_esm2.py           # Test script
+│   └── build-wasm.sh          # Build script
 ├── web/
-│   ├── index.html             # Web app
-│   ├── models/                # Model weights (safetensors)
+│   ├── src/                   # React app (Vite + TypeScript)
 │   └── pkg/                   # WASM build output
 ```
 
@@ -56,9 +55,8 @@ cargo test -p esm_wasm_core
 | Model | Parameters | Hidden Dim | Layers | Size |
 |-------|------------|------------|--------|------|
 | ESM-2 8M | 8M | 320 | 6 | ~32MB |
-| ESM-2 35M | 35M | 480 | 12 | ~128MB |
 
-The web app tries to load the 8M model first (faster), falling back to 35M.
+The model is fetched directly from HuggingFace on first load.
 
 ## Technical Details
 

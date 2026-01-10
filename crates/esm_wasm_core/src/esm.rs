@@ -433,10 +433,12 @@ struct EsmLMHead {
 }
 
 impl EsmLMHead {
-    fn load(vb: VarBuilder, config: &EsmConfig) -> Result<Self> {
+    /// Load LM head with tied embeddings (HuggingFace format uses word embeddings as decoder)
+    fn load(vb: VarBuilder, word_embeddings: &Tensor, config: &EsmConfig) -> Result<Self> {
         let dense = linear(config.hidden_size, config.hidden_size, vb.pp("dense"))?;
         let layer_norm = layer_norm(config.hidden_size, config.layer_norm_eps, vb.pp("layer_norm"))?;
-        let decoder = vb.get((config.vocab_size, config.hidden_size), "decoder.weight")?;
+        // HuggingFace ESM uses tied weights - decoder is the word embeddings
+        let decoder = word_embeddings.clone();
         let bias = vb.get(config.vocab_size, "bias")?;
         Ok(Self {
             dense,
@@ -518,7 +520,12 @@ impl EsmForMaskedLM {
 
         let embeddings = EsmEmbeddings::load(vb.pp("esm.embeddings"), &config)?;
         let encoder = EsmEncoder::load(vb.pp("esm.encoder"), &config)?;
-        let lm_head = EsmLMHead::load(vb.pp("lm_head"), &config)?;
+        // Pass word embeddings for tied weights (HuggingFace format)
+        let word_embeddings = vb.get(
+            (config.vocab_size, config.hidden_size),
+            "esm.embeddings.word_embeddings.weight",
+        )?;
+        let lm_head = EsmLMHead::load(vb.pp("lm_head"), &word_embeddings, &config)?;
 
         let esm = EsmModel {
             embeddings,

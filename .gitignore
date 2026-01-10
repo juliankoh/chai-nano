@@ -2,8 +2,7 @@
 /target/
 Cargo.lock
 
-# WASM build output
-/web/pkg/
+# WASM build output (committed for Cloudflare Pages deployment)
 
 # Model weights (large files)
 /web/models/*.safetensors
