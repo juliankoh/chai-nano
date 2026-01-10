@@ -35,10 +35,7 @@ export type LoadingStatus =
 const ESM2_8M_URL =
   'https://huggingface.co/facebook/esm2_t6_8M_UR50D/resolve/main/model.safetensors'
 
-async function loadWasmModule(): Promise<{
-  default: () => Promise<void>
-  EsmWasm: new () => EsmWasmClass
-}> {
+async function loadWasmModule() {
   return import('../../pkg/esm_wasm.js')
 }
 
