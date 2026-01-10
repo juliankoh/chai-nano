@@ -32,6 +32,9 @@ export type LoadingStatus =
   | { state: 'ready' }
   | { state: 'error'; message: string }
 
+const ESM2_8M_URL =
+  'https://huggingface.co/facebook/esm2_t6_8M_UR50D/resolve/main/model.safetensors'
+
 async function loadWasmModule(): Promise<{
   default: () => Promise<void>
   EsmWasm: new () => EsmWasmClass
@@ -53,28 +56,12 @@ export async function initEsmWasm(
       await wasmModule.default()
       const esm = new wasmModule.EsmWasm()
 
-      // Try 8M model first (smaller), fall back to 35M
-      let modelLoaded = false
-
-      try {
-        const resp8m = await fetch('/models/esm2_t6_8M_UR50D.safetensors')
-        if (resp8m.ok) {
-          onStatus({ state: 'loading-model', model: 'ESM-2 8M' })
-          const bytes = new Uint8Array(await resp8m.arrayBuffer())
-          esm.load_model_8m(bytes)
-          modelLoaded = true
-        }
-      } catch {
-        console.log('8M model not found, trying 35M...')
-      }
-
-      if (!modelLoaded) {
-        const resp35m = await fetch('/models/esm2_t12_35M_UR50D.safetensors')
-        if (!resp35m.ok) throw new Error('No ESM-2 model found')
-        onStatus({ state: 'loading-model', model: 'ESM-2 35M' })
-        const bytes = new Uint8Array(await resp35m.arrayBuffer())
-        esm.load_model_35m(bytes)
-      }
+      // Fetch 8M model from HuggingFace
+      onStatus({ state: 'loading-model', model: 'ESM-2 8M' })
+      const resp = await fetch(ESM2_8M_URL)
+      if (!resp.ok) throw new Error('Failed to fetch model from HuggingFace')
+      const bytes = new Uint8Array(await resp.arrayBuffer())
+      esm.load_model_8m(bytes)
 
       esmInstance = esm
       onStatus({ state: 'ready' })
