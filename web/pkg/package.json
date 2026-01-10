@@ -1,0 +1,17 @@
+{
+  "name": "esm_wasm",
+  "type": "module",
+  "description": "ESM-2 protein language model in WebAssembly",
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "esm_wasm_bg.wasm",
+    "esm_wasm.js",
+    "esm_wasm.d.ts"
+  ],
+  "main": "esm_wasm.js",
+  "types": "esm_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
