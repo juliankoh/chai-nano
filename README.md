@@ -4,7 +4,7 @@
 
 ESM-2 protein language model in the browser via WebAssembly.
 
-Run Facebook's ESM-2 model entirely client-side. No backend servers, no API calls - just paste a sequence and get embeddings or masked predictions.
+Run Facebook's ESM-2 model entirely client-side. Rewrote the ESM-2 inference pipeline code in Rust, then compiled to WASM to be run performantly in the browser. 
 
 ## Features
 
