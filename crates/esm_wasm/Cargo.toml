@@ -1,15 +1,15 @@
 [package]
-name = "nanofold_web"
+name = "esm_wasm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "WebAssembly bindings for NanoFold"
+description = "ESM-2 protein language model in WebAssembly"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-nanofold_core = { path = "../nanofold_core" }
+esm_wasm_core = { path = "../esm_wasm_core" }
 candle-core.workspace = true
 candle-nn.workspace = true
 wasm-bindgen.workspace = true

@@ -1,9 +1,9 @@
 [package]
-name = "nanofold_core"
+name = "esm_wasm_core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Core inference engine for NanoFold protein structure prediction"
+description = "ESM-2 protein language model inference engine"
 
 [dependencies]
 candle-core.workspace = true

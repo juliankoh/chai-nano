@@ -1,4 +1,4 @@
-use crate::error::NanoFoldError;
+use crate::error::EsmError;
 use candle_core::{Device, Tensor};
 use std::collections::HashMap;
 
@@ -84,7 +84,7 @@ impl EsmTokenizer {
 
     /// Encode an amino acid sequence into token IDs
     /// Returns a tensor with shape [1, seq_len + 2] (with CLS and EOS tokens)
-    pub fn encode(&self, sequence: &str) -> Result<Tensor, NanoFoldError> {
+    pub fn encode(&self, sequence: &str) -> Result<Tensor, EsmError> {
         self.encode_to_device(sequence, &Device::Cpu)
     }
 
@@ -93,7 +93,7 @@ impl EsmTokenizer {
         &self,
         sequence: &str,
         device: &Device,
-    ) -> Result<Tensor, NanoFoldError> {
+    ) -> Result<Tensor, EsmError> {
         let sequence = sequence.to_uppercase();
         let mut token_ids = Vec::with_capacity(sequence.len() + 2);
 
@@ -122,7 +122,7 @@ impl EsmTokenizer {
 
     /// Encode a sequence with a custom mask character
     /// The mask_char will be encoded as the mask token ID
-    pub fn encode_with_mask(&self, sequence: &str, mask_char: char) -> Result<Tensor, NanoFoldError> {
+    pub fn encode_with_mask(&self, sequence: &str, mask_char: char) -> Result<Tensor, EsmError> {
         self.encode_with_mask_to_device(sequence, mask_char, &Device::Cpu)
     }
 
@@ -132,7 +132,7 @@ impl EsmTokenizer {
         sequence: &str,
         mask_char: char,
         device: &Device,
-    ) -> Result<Tensor, NanoFoldError> {
+    ) -> Result<Tensor, EsmError> {
         let sequence = sequence.to_uppercase();
         let mask_char_upper = mask_char.to_ascii_uppercase();
         let mut token_ids = Vec::with_capacity(sequence.len() + 2);

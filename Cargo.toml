@@ -1,15 +1,15 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/nanofold_core",
-    "crates/nanofold_web",
+    "crates/esm_wasm_core",
+    "crates/esm_wasm",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/juliankoh/nanofold"
+repository = "https://github.com/nicholasyager/esm.wasm"
 
 [workspace.dependencies]
 candle-core = "0.8"

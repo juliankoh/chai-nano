@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 #[derive(Error, Debug)]
-pub enum NanoFoldError {
+pub enum EsmError {
     #[error("Invalid amino acid: {0}")]
     InvalidAminoAcid(char),
 
@@ -13,6 +13,9 @@ pub enum NanoFoldError {
 
     #[error("Model loading error: {0}")]
     ModelLoad(String),
+
+    #[error("Model not loaded: {0}")]
+    ModelNotLoaded(String),
 
     #[error("Inference error: {0}")]
     Inference(String),

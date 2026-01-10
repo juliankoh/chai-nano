@@ -2,8 +2,8 @@
 set -e
 
 # Build the WASM package
-echo "Building WASM package..."
-wasm-pack build crates/nanofold_web --target web --out-dir ../../web/pkg
+echo "Building esm.wasm..."
+wasm-pack build crates/esm_wasm --target web --out-dir ../../web/pkg
 
 echo "Build complete! Files are in web/pkg/"
 echo ""

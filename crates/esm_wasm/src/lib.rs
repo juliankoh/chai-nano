@@ -1,5 +1,5 @@
 use candle_core::Device;
-use nanofold_core::{EsmConfig, EsmForMaskedLM, EsmTokenizer};
+use esm_wasm_core::{EsmConfig, EsmForMaskedLM, EsmTokenizer};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -33,22 +33,24 @@ macro_rules! console_log {
     ($($t:tt)*) => (log(&format!($($t)*)))
 }
 
-/// NanoFold WASM interface
+/// esm.wasm - ESM-2 in the browser
 #[wasm_bindgen]
-pub struct NanoFold {
+pub struct EsmWasm {
     model: Option<EsmForMaskedLM>,
     tokenizer: EsmTokenizer,
+    device: Device,
 }
 
 #[wasm_bindgen]
-impl NanoFold {
-    /// Create a new NanoFold instance
+impl EsmWasm {
+    /// Create a new EsmWasm instance
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
-        console_log!("NanoFold initialized");
+        console_log!("esm.wasm initialized");
         Self {
             model: None,
             tokenizer: EsmTokenizer::new(),
+            device: Device::Cpu,
         }
     }
 
@@ -57,9 +59,7 @@ impl NanoFold {
     pub fn load_model(&mut self, model_bytes: &[u8]) -> Result<(), JsValue> {
         console_log!("Loading ESM-2 model ({} bytes)...", model_bytes.len());
 
-        let device = Device::Cpu;
-
-        let model = EsmForMaskedLM::load(model_bytes, &device)
+        let model = EsmForMaskedLM::load(model_bytes, &self.device)
             .map_err(|e| JsValue::from_str(&format!("Failed to load model: {}", e)))?;
 
         console_log!(
@@ -75,10 +75,27 @@ impl NanoFold {
     pub fn load_model_35m(&mut self, model_bytes: &[u8]) -> Result<(), JsValue> {
         console_log!("Loading ESM-2 35M model ({} bytes)...", model_bytes.len());
 
-        let device = Device::Cpu;
         let config = EsmConfig::esm2_t12_35m();
 
-        let model = EsmForMaskedLM::load_with_config(model_bytes, config, &device)
+        let model = EsmForMaskedLM::load_with_config(model_bytes, config, &self.device)
+            .map_err(|e| JsValue::from_str(&format!("Failed to load model: {}", e)))?;
+
+        console_log!(
+            "Model loaded successfully! Hidden size: {}",
+            model.hidden_size()
+        );
+        self.model = Some(model);
+        Ok(())
+    }
+
+    /// Load the ESM-2 8M model
+    #[wasm_bindgen]
+    pub fn load_model_8m(&mut self, model_bytes: &[u8]) -> Result<(), JsValue> {
+        console_log!("Loading ESM-2 8M model ({} bytes)...", model_bytes.len());
+
+        let config = EsmConfig::esm2_t6_8m();
+
+        let model = EsmForMaskedLM::load_with_config(model_bytes, config, &self.device)
             .map_err(|e| JsValue::from_str(&format!("Failed to load model: {}", e)))?;
 
         console_log!(
@@ -200,9 +217,15 @@ impl NanoFold {
     pub fn mask_token_id(&self) -> u32 {
         self.tokenizer.mask_token_id()
     }
+
+    /// Check if model is loaded
+    #[wasm_bindgen]
+    pub fn is_loaded(&self) -> bool {
+        self.model.is_some()
+    }
 }
 
-impl Default for NanoFold {
+impl Default for EsmWasm {
     fn default() -> Self {
         Self::new()
     }

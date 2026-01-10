@@ -1,4 +1,4 @@
-use crate::error::NanoFoldError;
+use crate::error::EsmError;
 use candle_core::{DType, Device, IndexOp, Module, Tensor, D};
 use candle_nn::{embedding, layer_norm, linear, Embedding, LayerNorm, Linear, VarBuilder};
 
@@ -378,7 +378,7 @@ pub struct EsmModel {
 
 impl EsmModel {
     /// Load ESM-2 model from safetensors bytes
-    pub fn load(data: &[u8], device: &Device) -> std::result::Result<Self, NanoFoldError> {
+    pub fn load(data: &[u8], device: &Device) -> std::result::Result<Self, EsmError> {
         Self::load_with_config(data, EsmConfig::esm2_t6_8m(), device)
     }
 
@@ -387,7 +387,7 @@ impl EsmModel {
         data: &[u8],
         config: EsmConfig,
         device: &Device,
-    ) -> std::result::Result<Self, NanoFoldError> {
+    ) -> std::result::Result<Self, EsmError> {
         let vb = VarBuilder::from_slice_safetensors(data, DType::F32, device)?;
 
         let embeddings = EsmEmbeddings::load(vb.pp("esm.embeddings"), &config)?;
@@ -402,7 +402,7 @@ impl EsmModel {
     }
 
     /// Forward pass: token IDs -> embeddings
-    pub fn forward(&self, input_ids: &Tensor) -> std::result::Result<Tensor, NanoFoldError> {
+    pub fn forward(&self, input_ids: &Tensor) -> std::result::Result<Tensor, EsmError> {
         let hidden_states = self.embeddings.forward(input_ids)?;
         let output = self.encoder.forward(&hidden_states, None)?;
         Ok(output)
@@ -504,7 +504,7 @@ pub struct EsmForMaskedLM {
 
 impl EsmForMaskedLM {
     /// Load ESM-2 with LM head from safetensors bytes
-    pub fn load(data: &[u8], device: &Device) -> std::result::Result<Self, NanoFoldError> {
+    pub fn load(data: &[u8], device: &Device) -> std::result::Result<Self, EsmError> {
         Self::load_with_config(data, EsmConfig::esm2_t6_8m(), device)
     }
 
@@ -513,7 +513,7 @@ impl EsmForMaskedLM {
         data: &[u8],
         config: EsmConfig,
         device: &Device,
-    ) -> std::result::Result<Self, NanoFoldError> {
+    ) -> std::result::Result<Self, EsmError> {
         let vb = VarBuilder::from_slice_safetensors(data, DType::F32, device)?;
 
         let embeddings = EsmEmbeddings::load(vb.pp("esm.embeddings"), &config)?;
@@ -531,12 +531,12 @@ impl EsmForMaskedLM {
     }
 
     /// Get embeddings (same as EsmModel)
-    pub fn embed(&self, input_ids: &Tensor) -> std::result::Result<Tensor, NanoFoldError> {
+    pub fn embed(&self, input_ids: &Tensor) -> std::result::Result<Tensor, EsmError> {
         self.esm.forward(input_ids)
     }
 
     /// Get logits over vocabulary for each position
-    pub fn forward(&self, input_ids: &Tensor) -> std::result::Result<Tensor, NanoFoldError> {
+    pub fn forward(&self, input_ids: &Tensor) -> std::result::Result<Tensor, EsmError> {
         let hidden_states = self.esm.forward(input_ids)?;
         let logits = self.lm_head.forward(&hidden_states)?;
         Ok(logits)
@@ -547,7 +547,7 @@ impl EsmForMaskedLM {
         &self,
         input_ids: &Tensor,
         mask_token_id: u32,
-    ) -> std::result::Result<(Vec<u32>, Vec<f32>), NanoFoldError> {
+    ) -> std::result::Result<(Vec<u32>, Vec<f32>), EsmError> {
         let logits = self.forward(input_ids)?;
 
         // Find mask positions
@@ -588,7 +588,7 @@ impl EsmForMaskedLM {
         input_ids: &Tensor,
         mask_token_id: u32,
         k: usize,
-    ) -> std::result::Result<Vec<Vec<(u32, f32)>>, NanoFoldError> {
+    ) -> std::result::Result<Vec<Vec<(u32, f32)>>, EsmError> {
         let logits = self.forward(input_ids)?;
 
         // Find mask positions
