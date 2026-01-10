@@ -8,6 +8,10 @@ Cargo.lock
 # Model weights (large files)
 /web/models/*.safetensors
 
+# Training data and checkpoints
+/data/
+/checkpoints/
+
 # Python
 __pycache__/
 *.py[cod]

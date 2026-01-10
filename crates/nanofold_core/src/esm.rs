@@ -423,3 +423,214 @@ impl EsmModel {
         &self.config
     }
 }
+
+/// LM Head for masked language modeling
+struct EsmLMHead {
+    dense: Linear,
+    layer_norm: LayerNorm,
+    decoder: Tensor,
+    bias: Tensor,
+}
+
+impl EsmLMHead {
+    fn load(vb: VarBuilder, config: &EsmConfig) -> Result<Self> {
+        let dense = linear(config.hidden_size, config.hidden_size, vb.pp("dense"))?;
+        let layer_norm = layer_norm(config.hidden_size, config.layer_norm_eps, vb.pp("layer_norm"))?;
+        let decoder = vb.get((config.vocab_size, config.hidden_size), "decoder.weight")?;
+        let bias = vb.get(config.vocab_size, "bias")?;
+        Ok(Self {
+            dense,
+            layer_norm,
+            decoder,
+            bias,
+        })
+    }
+
+    fn forward(&self, hidden_states: &Tensor) -> Result<Tensor> {
+        let hidden = self.dense.forward(hidden_states)?;
+        let hidden = hidden.gelu_erf()?;
+        let hidden = self.layer_norm.forward(&hidden)?;
+        // Project to vocab: [batch, seq, hidden] @ [hidden, vocab] -> [batch, seq, vocab]
+        // decoder shape: [vocab, hidden], transposed: [hidden, vocab]
+        let decoder_t = self.decoder.t()?;
+        let (batch, seq_len, _hidden) = hidden.dims3()?;
+        // Reshape to [batch * seq, hidden] for matmul
+        let hidden_flat = hidden.reshape((batch * seq_len, ()))?;
+        let logits_flat = hidden_flat.matmul(&decoder_t)?;
+        // Reshape back to [batch, seq, vocab]
+        let logits = logits_flat.reshape((batch, seq_len, ()))?;
+        let logits = logits.broadcast_add(&self.bias)?;
+        Ok(logits)
+    }
+
+    /// Forward with debug output (for testing)
+    #[allow(dead_code)]
+    fn forward_debug(&self, hidden_states: &Tensor, pos: usize) -> Result<Tensor> {
+        println!("LM Head Debug at position {}:", pos);
+        let hidden_at_pos: Vec<f32> = hidden_states.i((0, pos, ..10))?.to_vec1()?;
+        println!("  Input hidden (first 10): {:?}", hidden_at_pos);
+
+        let after_dense = self.dense.forward(hidden_states)?;
+        let dense_at_pos: Vec<f32> = after_dense.i((0, pos, ..10))?.to_vec1()?;
+        println!("  After dense (first 10): {:?}", dense_at_pos);
+
+        let after_gelu = after_dense.gelu_erf()?;
+        let gelu_at_pos: Vec<f32> = after_gelu.i((0, pos, ..10))?.to_vec1()?;
+        println!("  After GELU (first 10): {:?}", gelu_at_pos);
+
+        let after_ln = self.layer_norm.forward(&after_gelu)?;
+        let ln_at_pos: Vec<f32> = after_ln.i((0, pos, ..10))?.to_vec1()?;
+        println!("  After LayerNorm (first 10): {:?}", ln_at_pos);
+
+        let decoder_t = self.decoder.t()?;
+        let (batch, seq_len, _hidden) = after_ln.dims3()?;
+        let hidden_flat = after_ln.reshape((batch * seq_len, ()))?;
+        let logits_flat = hidden_flat.matmul(&decoder_t)?;
+        let logits = logits_flat.reshape((batch, seq_len, ()))?;
+        let logits = logits.broadcast_add(&self.bias)?;
+
+        let logits_at_pos: Vec<f32> = logits.i((0, pos, ..10))?.to_vec1()?;
+        println!("  Logits (first 10): {:?}", logits_at_pos);
+
+        Ok(logits)
+    }
+}
+
+/// ESM-2 with LM head for masked token prediction
+pub struct EsmForMaskedLM {
+    esm: EsmModel,
+    lm_head: EsmLMHead,
+}
+
+impl EsmForMaskedLM {
+    /// Load ESM-2 with LM head from safetensors bytes
+    pub fn load(data: &[u8], device: &Device) -> std::result::Result<Self, NanoFoldError> {
+        Self::load_with_config(data, EsmConfig::esm2_t6_8m(), device)
+    }
+
+    /// Load with specific config
+    pub fn load_with_config(
+        data: &[u8],
+        config: EsmConfig,
+        device: &Device,
+    ) -> std::result::Result<Self, NanoFoldError> {
+        let vb = VarBuilder::from_slice_safetensors(data, DType::F32, device)?;
+
+        let embeddings = EsmEmbeddings::load(vb.pp("esm.embeddings"), &config)?;
+        let encoder = EsmEncoder::load(vb.pp("esm.encoder"), &config)?;
+        let lm_head = EsmLMHead::load(vb.pp("lm_head"), &config)?;
+
+        let esm = EsmModel {
+            embeddings,
+            encoder,
+            config: config.clone(),
+            device: device.clone(),
+        };
+
+        Ok(Self { esm, lm_head })
+    }
+
+    /// Get embeddings (same as EsmModel)
+    pub fn embed(&self, input_ids: &Tensor) -> std::result::Result<Tensor, NanoFoldError> {
+        self.esm.forward(input_ids)
+    }
+
+    /// Get logits over vocabulary for each position
+    pub fn forward(&self, input_ids: &Tensor) -> std::result::Result<Tensor, NanoFoldError> {
+        let hidden_states = self.esm.forward(input_ids)?;
+        let logits = self.lm_head.forward(&hidden_states)?;
+        Ok(logits)
+    }
+
+    /// Predict masked tokens - returns (predicted_token_ids, probabilities)
+    pub fn predict_masked(
+        &self,
+        input_ids: &Tensor,
+        mask_token_id: u32,
+    ) -> std::result::Result<(Vec<u32>, Vec<f32>), NanoFoldError> {
+        let logits = self.forward(input_ids)?;
+
+        // Find mask positions
+        let input_vec: Vec<u32> = input_ids.flatten_all()?.to_vec1()?;
+        let mask_positions: Vec<usize> = input_vec
+            .iter()
+            .enumerate()
+            .filter(|(_, &id)| id == mask_token_id)
+            .map(|(i, _)| i)
+            .collect();
+
+        let mut predicted_ids = Vec::new();
+        let mut probabilities = Vec::new();
+
+        for pos in mask_positions {
+            // Get logits for this position
+            let pos_logits = logits.i((0, pos))?;
+            let probs = candle_nn::ops::softmax(&pos_logits, 0)?;
+
+            // Get argmax
+            let probs_vec: Vec<f32> = probs.to_vec1()?;
+            let (max_idx, max_prob) = probs_vec
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                .unwrap();
+
+            predicted_ids.push(max_idx as u32);
+            probabilities.push(*max_prob);
+        }
+
+        Ok((predicted_ids, probabilities))
+    }
+
+    /// Get top-k predictions for each masked position
+    pub fn predict_masked_topk(
+        &self,
+        input_ids: &Tensor,
+        mask_token_id: u32,
+        k: usize,
+    ) -> std::result::Result<Vec<Vec<(u32, f32)>>, NanoFoldError> {
+        let logits = self.forward(input_ids)?;
+
+        // Find mask positions
+        let input_vec: Vec<u32> = input_ids.flatten_all()?.to_vec1()?;
+        let mask_positions: Vec<usize> = input_vec
+            .iter()
+            .enumerate()
+            .filter(|(_, &id)| id == mask_token_id)
+            .map(|(i, _)| i)
+            .collect();
+
+        let mut results = Vec::new();
+
+        for pos in mask_positions {
+            let pos_logits = logits.i((0, pos))?;
+            let probs = candle_nn::ops::softmax(&pos_logits, 0)?;
+            let probs_vec: Vec<f32> = probs.to_vec1()?;
+
+            // Get top-k
+            let mut indexed: Vec<(usize, f32)> = probs_vec.into_iter().enumerate().collect();
+            indexed.sort_by(|(_, a), (_, b)| b.partial_cmp(a).unwrap());
+            let topk: Vec<(u32, f32)> = indexed
+                .into_iter()
+                .take(k)
+                .map(|(idx, prob)| (idx as u32, prob))
+                .collect();
+            results.push(topk);
+        }
+
+        Ok(results)
+    }
+
+    /// Get the underlying ESM model
+    pub fn esm(&self) -> &EsmModel {
+        &self.esm
+    }
+
+    pub fn hidden_size(&self) -> usize {
+        self.esm.hidden_size()
+    }
+
+    pub fn config(&self) -> &EsmConfig {
+        self.esm.config()
+    }
+}

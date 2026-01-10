@@ -120,6 +120,44 @@ impl EsmTokenizer {
         Ok(tensor)
     }
 
+    /// Encode a sequence with a custom mask character
+    /// The mask_char will be encoded as the mask token ID
+    pub fn encode_with_mask(&self, sequence: &str, mask_char: char) -> Result<Tensor, NanoFoldError> {
+        self.encode_with_mask_to_device(sequence, mask_char, &Device::Cpu)
+    }
+
+    /// Encode a sequence with a custom mask character on a specific device
+    pub fn encode_with_mask_to_device(
+        &self,
+        sequence: &str,
+        mask_char: char,
+        device: &Device,
+    ) -> Result<Tensor, NanoFoldError> {
+        let sequence = sequence.to_uppercase();
+        let mask_char_upper = mask_char.to_ascii_uppercase();
+        let mut token_ids = Vec::with_capacity(sequence.len() + 2);
+
+        // Add CLS token at the beginning
+        token_ids.push(self.cls_token_id);
+
+        // Encode each amino acid, treating mask_char as mask token
+        for c in sequence.chars() {
+            let token_id = if c == mask_char || c == mask_char_upper {
+                self.mask_token_id
+            } else {
+                self.token_to_id.get(&c).copied().unwrap_or(self.unk_token_id)
+            };
+            token_ids.push(token_id);
+        }
+
+        // Add EOS token at the end
+        token_ids.push(self.eos_token_id);
+
+        let len = token_ids.len();
+        let tensor = Tensor::from_vec(token_ids, (1, len), device)?;
+        Ok(tensor)
+    }
+
     /// Decode token IDs back to sequence (excluding special tokens)
     pub fn decode(&self, token_ids: &[u32]) -> String {
         token_ids

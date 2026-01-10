@@ -1,6 +1,20 @@
 use candle_core::Device;
-use nanofold_core::{EsmConfig, EsmModel, EsmTokenizer};
+use nanofold_core::{EsmConfig, EsmForMaskedLM, EsmTokenizer};
+use serde::Serialize;
 use wasm_bindgen::prelude::*;
+
+#[derive(Serialize)]
+struct MaskPrediction {
+    position: usize,
+    token: String,
+    token_id: u32,
+    probability: f32,
+}
+
+#[derive(Serialize)]
+struct PredictionResult {
+    predictions: Vec<MaskPrediction>,
+}
 
 /// Initialize panic hook for better error messages in console
 #[wasm_bindgen(start)]
@@ -13,8 +27,6 @@ pub fn init() {
 extern "C" {
     #[wasm_bindgen(js_namespace = console)]
     fn log(s: &str);
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(s: &str);
 }
 
 macro_rules! console_log {
@@ -24,7 +36,7 @@ macro_rules! console_log {
 /// NanoFold WASM interface
 #[wasm_bindgen]
 pub struct NanoFold {
-    model: Option<EsmModel>,
+    model: Option<EsmForMaskedLM>,
     tokenizer: EsmTokenizer,
 }
 
@@ -45,9 +57,9 @@ impl NanoFold {
     pub fn load_model(&mut self, model_bytes: &[u8]) -> Result<(), JsValue> {
         console_log!("Loading ESM-2 model ({} bytes)...", model_bytes.len());
 
-        let device = Device::Cpu; // WebGPU support will be added later
+        let device = Device::Cpu;
 
-        let model = EsmModel::load(model_bytes, &device)
+        let model = EsmForMaskedLM::load(model_bytes, &device)
             .map_err(|e| JsValue::from_str(&format!("Failed to load model: {}", e)))?;
 
         console_log!(
@@ -66,7 +78,7 @@ impl NanoFold {
         let device = Device::Cpu;
         let config = EsmConfig::esm2_t12_35m();
 
-        let model = EsmModel::load_with_config(model_bytes, config, &device)
+        let model = EsmForMaskedLM::load_with_config(model_bytes, config, &device)
             .map_err(|e| JsValue::from_str(&format!("Failed to load model: {}", e)))?;
 
         console_log!(
@@ -78,40 +90,85 @@ impl NanoFold {
     }
 
     /// Generate embeddings for an amino acid sequence
-    /// Returns a Float32Array of shape [seq_len + 2, hidden_size]
     #[wasm_bindgen]
     pub fn embed(&self, sequence: &str) -> Result<Vec<f32>, JsValue> {
         let model = self
             .model
             .as_ref()
-            .ok_or_else(|| JsValue::from_str("Model not loaded. Call load_model first."))?;
+            .ok_or_else(|| JsValue::from_str("Model not loaded"))?;
 
-        console_log!("Embedding sequence: {} ({} residues)", sequence, sequence.len());
-
-        // Tokenize the sequence
         let tokens = self
             .tokenizer
             .encode(sequence)
             .map_err(|e| JsValue::from_str(&format!("Tokenization error: {}", e)))?;
 
-        // Run forward pass
         let embeddings = model
-            .forward(&tokens)
+            .embed(&tokens)
             .map_err(|e| JsValue::from_str(&format!("Inference error: {}", e)))?;
 
-        // Convert to Vec<f32>
-        let embeddings = embeddings
+        embeddings
             .flatten_all()
             .map_err(|e| JsValue::from_str(&format!("Flatten error: {}", e)))?
             .to_vec1::<f32>()
-            .map_err(|e| JsValue::from_str(&format!("Conversion error: {}", e)))?;
-
-        console_log!("Generated {} embedding values", embeddings.len());
-
-        Ok(embeddings)
+            .map_err(|e| JsValue::from_str(&format!("Conversion error: {}", e)))
     }
 
-    /// Get the embedding dimension (hidden size) of the loaded model
+    /// Predict masked tokens in a sequence
+    /// Use '*' to represent mask tokens in the input
+    /// Returns: { predictions: [{ position, token, probability }] }
+    #[wasm_bindgen]
+    pub fn predict_masked(&self, sequence: &str) -> Result<JsValue, JsValue> {
+        let model = self
+            .model
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("Model not loaded"))?;
+
+        // Replace '*' with mask token for encoding
+        let mask_char = '*';
+        let sequence_upper = sequence.to_uppercase();
+
+        // Tokenize
+        let tokens = self
+            .tokenizer
+            .encode_with_mask(&sequence_upper, mask_char)
+            .map_err(|e| JsValue::from_str(&format!("Tokenization error: {}", e)))?;
+
+        let mask_token_id = self.tokenizer.mask_token_id();
+
+        let (predicted_ids, probabilities) = model
+            .predict_masked(&tokens, mask_token_id)
+            .map_err(|e| JsValue::from_str(&format!("Prediction error: {}", e)))?;
+
+        // Find mask positions in original sequence (0-indexed, excluding CLS)
+        let mask_positions: Vec<usize> = sequence_upper
+            .chars()
+            .enumerate()
+            .filter(|(_, c)| *c == mask_char)
+            .map(|(i, _)| i)
+            .collect();
+
+        // Build result
+        let mut predictions = Vec::new();
+        for ((pos, &token_id), &prob) in mask_positions
+            .iter()
+            .zip(predicted_ids.iter())
+            .zip(probabilities.iter())
+        {
+            let token = self.tokenizer.decode(&[token_id]);
+            predictions.push(MaskPrediction {
+                position: *pos,
+                token,
+                token_id,
+                probability: prob,
+            });
+        }
+
+        let result = PredictionResult { predictions };
+        serde_wasm_bindgen::to_value(&result)
+            .map_err(|e| JsValue::from_str(&format!("Serialization error: {}", e)))
+    }
+
+    /// Get the embedding dimension of the loaded model
     #[wasm_bindgen]
     pub fn embedding_dim(&self) -> Result<usize, JsValue> {
         self.model
@@ -120,27 +177,28 @@ impl NanoFold {
             .ok_or_else(|| JsValue::from_str("Model not loaded"))
     }
 
-    /// Tokenize a sequence and return token IDs (for debugging)
+    /// Tokenize a sequence (for debugging)
     #[wasm_bindgen]
     pub fn tokenize(&self, sequence: &str) -> Result<Vec<u32>, JsValue> {
-        let tokens = self
-            .tokenizer
+        self.tokenizer
             .encode(sequence)
-            .map_err(|e| JsValue::from_str(&format!("Tokenization error: {}", e)))?;
-
-        let token_ids = tokens
+            .map_err(|e| JsValue::from_str(&format!("Tokenization error: {}", e)))?
             .flatten_all()
             .map_err(|e| JsValue::from_str(&format!("Flatten error: {}", e)))?
             .to_vec1::<u32>()
-            .map_err(|e| JsValue::from_str(&format!("Conversion error: {}", e)))?;
-
-        Ok(token_ids)
+            .map_err(|e| JsValue::from_str(&format!("Conversion error: {}", e)))
     }
 
     /// Get vocab size
     #[wasm_bindgen]
     pub fn vocab_size(&self) -> usize {
         self.tokenizer.vocab_size()
+    }
+
+    /// Get mask token ID
+    #[wasm_bindgen]
+    pub fn mask_token_id(&self) -> u32 {
+        self.tokenizer.mask_token_id()
     }
 }
 

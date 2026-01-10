@@ -3,7 +3,7 @@ pub mod esm;
 pub mod tokenizer;
 
 pub use error::NanoFoldError;
-pub use esm::{EsmConfig, EsmModel};
+pub use esm::{EsmConfig, EsmForMaskedLM, EsmModel};
 pub use tokenizer::EsmTokenizer;
 
 /// Atom coordinates in 3D space (x, y, z) for each residue

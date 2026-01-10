@@ -3,20 +3,19 @@
 ## Project Overview
 Client-side protein structure prediction using Rust, WebAssembly, and diffusion models.
 
-## Current Status: Milestone 1 Complete (Verified)
+## Current Status: Milestone 2 In Progress
 
-### Completed
-- [x] **Rust project structure** - Cargo workspace with `nanofold_core` and `nanofold_web` crates
-- [x] **ESM-2 tokenizer** - Amino acid sequence tokenization (33 token vocab, verified against HuggingFace)
-- [x] **ESM-2 model in Candle** - Full transformer with pre-LN architecture, rotary embeddings
-- [x] **Inference verification** - Output matches HuggingFace within <1% mean, <2% std deviation
-- [x] **WASM bindings** - `wasm-bindgen` interface exposing `load_model`, `embed`, `tokenize`
-- [x] **Web demo** - Vanilla HTML/JS frontend at `web/index.html`
-- [x] **Model download script** - `uv run scripts/download_model.py` fetches ESM-2 8M from HuggingFace
-- [x] **Integration tests** - `cargo test -p nanofold_core` verifies tokenizer and model output
+### Milestone 1: Complete ✓
+- [x] Rust project structure, ESM-2 tokenizer, ESM-2 model in Candle
+- [x] WASM bindings, Web demo, Integration tests
 
-### In Progress
-- [ ] **Milestone 2: EGNN Diffusion Head** - PyTorch training pipeline
+### Milestone 2: EGNN Diffusion Head (In Progress)
+- [x] **Data pipeline** - CATH dataset (2,337 proteins), ESM-2 35M embeddings cached
+- [x] **Model architecture** - 1.5M param EGNN with relative positional encoding
+- [x] **Training infrastructure** - Kabsch-MSE loss, checkpointing, validation
+- [x] **Sanity check** - Overfit-one test passed (loss → 0)
+- [ ] **Full training** - Ready to run
+- [ ] **Export** - Safetensors for browser
 
 ### Not Started
 - [ ] **Milestone 3: Port EGNN to Rust** - Translate trained model to Candle
@@ -66,21 +65,24 @@ Input: "MKTAY..."  (amino acid sequence)
 ```
 nanofold/
 ├── crates/
-│   ├── nanofold_core/src/
-│   │   ├── lib.rs          # Public API
-│   │   ├── esm.rs          # ESM-2 transformer
-│   │   ├── tokenizer.rs    # AA tokenizer
-│   │   └── error.rs        # Error types
-│   └── nanofold_web/src/
-│       └── lib.rs          # WASM bindings
-├── web/
-│   ├── index.html          # Demo UI
-│   ├── pkg/                # WASM output
-│   └── models/             # Safetensors files
+│   ├── nanofold_core/src/  # Rust inference engine
+│   └── nanofold_web/src/   # WASM bindings
+├── training/               # PyTorch training code (Milestone 2)
+│   ├── diffusion.py        # Noise schedule, Kabsch loss
+│   ├── egnn.py             # EGNN architecture
+│   └── dataset.py          # CATH dataset loader
 ├── scripts/
-│   ├── build-wasm.sh
-│   └── download_model.py
+│   ├── download_model.py   # ESM-2 8M/35M download
+│   ├── download_cath.py    # CATH dataset download
+│   ├── process_cath.py     # Preprocess + cache embeddings
+│   └── train_minirf.py     # Training script
+├── data/                   # Training data (gitignored)
+│   ├── chain_set.jsonl     # Raw CATH dataset
+│   └── processed/          # Coords + embeddings
+├── checkpoints/            # Training checkpoints (gitignored)
+├── web/                    # Browser demo
 ├── SPEC.md                 # Full specification
+├── TRAIN_SPEC.md           # Milestone 2 training spec
 └── CLAUDE.md               # This file
 ```
 
@@ -109,4 +111,8 @@ uv run scripts/debug_layers.py
 - Minor numerical differences vs HuggingFace (<0.05 per element) due to float precision
 
 ## Next Action
-Start Milestone 2: Create PyTorch training script for EGNN diffusion head.
+Run full training for Milestone 2:
+```bash
+uv run scripts/train_minirf.py --epochs 100
+```
+See `TRAIN_SPEC.md` for detailed progress and specs.
